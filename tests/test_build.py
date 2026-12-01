@@ -292,6 +292,24 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("RULE-SET,Custom_Direct_Domain,🎯 全球直连", rules)
         self.assertIn("RULE-SET,Custom_Port_Direct,🔀 非标端口", rules)
 
+    def test_stash_groups_never_combine_proxies_and_include_all(self):
+        groups = parse_stash_groups(self.stash_output())
+        for name, grp in groups.items():
+            with self.subTest(group=name):
+                self.assertFalse(bool(grp["proxies"]) and grp.get("include-all", False))
+        for name in self.settings["default_choices"]:
+            with self.subTest(routing_group=name):
+                self.assertFalse(groups[name].get("include-all", False))
+                self.assertIn("DIRECT", groups[name]["proxies"])
+        self.assertEqual(groups["🚀 手动选择"]["proxies"], [
+            "🇺🇸 美国节点", "♻️ 自动选择", "🇭🇰 香港节点", "🇯🇵 日本节点",
+            "🇸🇬 新加坡节点", "🇼🇸 台湾节点", "🇰🇷 韩国节点", "DIRECT",
+        ])
+        for name in [*self.settings["select_groups"], "♻️ 自动选择"]:
+            with self.subTest(node_pool=name):
+                self.assertTrue(groups[name].get("include-all", False))
+                self.assertEqual(groups[name]["proxies"], [])
+
     def test_stash_direct_group_preserves_health_check_url(self):
         fixture_groups = parse_stash_groups(self.stash_output())
         direct = fixture_groups["🎯 全球直连"]

@@ -33,7 +33,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -74,7 +73,6 @@ proxy-groups: #!replace
       - "🇰🇷 韩国节点"
       - "🎯 全球直连"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -108,7 +106,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -125,7 +122,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -142,7 +138,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -159,7 +154,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -176,7 +170,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -193,7 +186,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -210,7 +202,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -227,7 +218,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -245,7 +235,6 @@ proxy-groups: #!replace
       - "🇰🇷 韩国节点"
       - "🎯 全球直连"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -263,7 +252,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -281,7 +269,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇸🇬 新加坡节点"
@@ -294,7 +281,6 @@ proxy-groups: #!replace
       - "🚀 手动选择"
       - "🎯 全球直连"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇼🇸 台湾节点"
@@ -311,7 +297,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -329,7 +314,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -363,7 +347,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -381,7 +364,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🎯 全球直连"
@@ -399,7 +381,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🎯 全球直连"
@@ -417,7 +398,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -435,7 +415,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -453,7 +432,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🇺🇸 美国节点"
@@ -471,7 +449,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🎯 全球直连"
@@ -489,7 +466,6 @@ proxy-groups: #!replace
       - "🇼🇸 台湾节点"
       - "🇰🇷 韩国节点"
       - "DIRECT"
-    include-all: true
     ssid-policy:
       "Home_WiFi": "DIRECT"
       "default": "🚀 手动选择"

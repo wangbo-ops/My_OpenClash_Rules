@@ -400,6 +400,9 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
                 include_all = True
                 filter_regex = to_re2_filter(item)
 
+        if proxies and filter_regex is None:
+            include_all = False
+
         needs_ssid_policy = (
             (name in default_choices or name in routing_targets)
             and name not in select_groups
@@ -515,6 +518,8 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
                     f"Stash RULE-SET references missing provider: {rule_entry}")
 
     for grp in stash_groups:
+        require(not (grp["proxies"] and grp["include_all"]),
+                f"Stash group must not combine proxies and include-all: {grp['name']}")
         if grp["ssid_policy"] is not None:
             for policy_target in grp["ssid_policy"].values():
                 require(policy_target in grp["proxies"] or policy_target in BUILTINS,
