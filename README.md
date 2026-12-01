@@ -4,14 +4,17 @@
 
 ## 模板地址
 
-- **OpenClash**：`https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Clash.ini`
-- **Stash（公开示例，占位 SSID）**：`https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Stash.stoverride`
+- **OpenClash**：
 
-## Stash 要点
+```text
+https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Clash.ini
+```
 
-- 真实家庭 SSID 通过 Actions Secrets（`STASH_HOME_SSIDS` / `GIST_ID` / `GIST_TOKEN`）自动注入并同步至 Secret Gist。
-- 在 Stash「覆写」列表中**置于所有去广告覆写下方**（Stash 5.0 自底向上应用覆写，本模板使用 `rules: #!replace` 兜底）；出站模式选**规则（Rule）**。
-- 家庭 Wi-Fi 下常规策略组自动 `DIRECT`（交由家里软路由 OpenClash）；`📲 苹果推送`（`fallback`）在所有 Wi-Fi 与 5G 下均优先走海外地区组，全部不可用时自动回落 `DIRECT`。
+- **Stash（公开示例，占位 SSID）**：
+
+```text
+https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Stash.stoverride
+```
 
 ## 自动更新与许可
 
