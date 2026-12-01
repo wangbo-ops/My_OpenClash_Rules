@@ -3,7 +3,7 @@
   "commit": "b8830332b30441ef012909f70901382723dbe384",
   "source_path": "cfg/Custom_Clash.ini",
   "source_sha256": "55b820aa2d21d067315d5b5631f52a8f94f5123dba7b8fa1320c10774ad4016e",
-  "settings_sha256": "f3bc46f43a0133af5db18491aa7b97d70b9823c678557b0de26395f8b6a4324a",
+  "settings_sha256": "bfd4b8b3eb2eb9887ea045acc4bebd753f2b211cca586dc050276a87f8092253",
   "output_sha256": "acd44f66a3867aff22aa15bb4cd78094eaf0e5ee628204fff65d6d0dc799070a",
-  "stash_output_sha256": "ac910a2fa4531bbb4bc91c689a2e2a9e01281347ecb98d0f916ad6b53e356a53"
+  "stash_output_sha256": "2d4ce65a84ee288bb59441c85e8e1962eb3ccd884133074d6f57f2ea05ac02e2"
 }

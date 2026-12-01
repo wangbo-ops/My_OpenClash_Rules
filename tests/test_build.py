@@ -259,6 +259,7 @@ class GenerationTests(unittest.TestCase):
         self.assertNotIn("arguments-version", stash_text)
         self.assertNotIn("${args.", stash_text)
         for required_line in [
+            f'icon: "{self.settings["stash"]["icon"]}"',
             "mode: rule",
             "dns: #!replace",
             '  fake-ip-range: "198.19.0.1/16"',
@@ -380,6 +381,16 @@ class GenerationTests(unittest.TestCase):
         for bad_ssids in [["default"], ["cellular"], ["WiFi", "WiFi"], ["${args.home_ssid}"]]:
             with self.subTest(bad_ssids=bad_ssids), self.assertRaises(build.BuildError):
                 build.generate_stash(ini, self.settings, home_ssids_override=bad_ssids)
+
+    def test_stash_icon_optional_and_validated(self):
+        settings = copy.deepcopy(self.settings)
+        del settings["stash"]["icon"]
+        stash_text = self.stash_output(settings=settings)
+        self.assertFalse(any(line.startswith("icon:") for line in stash_text.splitlines()))
+
+        settings["stash"]["icon"] = "not-a-url"
+        with self.assertRaises(build.BuildError):
+            self.stash_output(settings=settings)
 
     def test_publish_gist_skips_unchanged_and_updates_changed(self):
         class FakeResponse:

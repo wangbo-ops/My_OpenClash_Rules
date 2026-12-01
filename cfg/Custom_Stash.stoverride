@@ -5,6 +5,7 @@
 
 name: "My OpenClash Rules (Stash)"
 desc: "同步自 My_OpenClash_Rules；连接家庭 Wi-Fi 自动直连（不影响去广告覆写），外出按预设地区分流。"
+icon: "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/SSID.png"
 mode: rule
 dns: #!replace
   enable: true

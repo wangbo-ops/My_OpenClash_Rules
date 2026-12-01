@@ -255,6 +255,11 @@ def validate_stash_settings(settings, home_ssids_override=None):
     require(isinstance(stash, dict), "stash must be an object")
     stash_name = token(stash["name"])
     stash_desc = token(stash["desc"])
+    stash_icon = stash.get("icon")
+    if stash_icon is not None:
+        stash_icon = token(stash_icon)
+        require(stash_icon.startswith(("http://", "https://")),
+                f"Invalid stash.icon URL: {stash_icon}")
     home_ssids = stash["home_ssids"] if home_ssids_override is None else home_ssids_override
     require(isinstance(home_ssids, list) and bool(home_ssids),
             "stash.home_ssids must be a nonempty list")
@@ -281,6 +286,7 @@ def validate_stash_settings(settings, home_ssids_override=None):
     return {
         "name": stash_name,
         "desc": stash_desc,
+        "icon": stash_icon,
         "home_ssids": validated_ssids,
         "fake_ip_range": fake_ip_range,
         **dns_lists,
@@ -443,6 +449,7 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
         "",
         f"name: {yaml_scalar(stash_cfg['name'])}",
         f"desc: {yaml_scalar(stash_cfg['desc'])}",
+        *([f"icon: {yaml_scalar(stash_cfg['icon'])}"] if stash_cfg["icon"] is not None else []),
         "mode: rule",
         "dns: #!replace",
         "  enable: true",
@@ -503,9 +510,11 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
             top_keys.append(match.group(1))
     require(not (set(top_keys) & FORBIDDEN_STASH_KEYS),
             f"Forbidden ad-block override keys present: {set(top_keys) & FORBIDDEN_STASH_KEYS}")
-    require(top_keys == [
-        "name", "desc", "mode", "dns", "proxy-groups", "rule-providers", "rules",
-    ], f"Unexpected Stash top-level keys: {top_keys}")
+    expected_top_keys = ["name", "desc"]
+    if stash_cfg["icon"] is not None:
+        expected_top_keys.append("icon")
+    expected_top_keys.extend(["mode", "dns", "proxy-groups", "rule-providers", "rules"])
+    require(top_keys == expected_top_keys, f"Unexpected Stash top-level keys: {top_keys}")
 
     for rule_entry in rules:
         parts = rule_entry.split(",")

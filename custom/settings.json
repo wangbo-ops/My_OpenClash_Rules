@@ -38,6 +38,7 @@
   "stash": {
     "name": "My OpenClash Rules (Stash)",
     "desc": "同步自 My_OpenClash_Rules；连接家庭 Wi-Fi 自动直连（不影响去广告覆写），外出按预设地区分流。",
+    "icon": "https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/SSID.png",
     "home_ssids": ["Home_WiFi"],
     "dns": {
       "fake_ip_range": "198.19.0.1/16",
