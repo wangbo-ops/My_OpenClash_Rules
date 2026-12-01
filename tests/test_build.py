@@ -271,7 +271,7 @@ class GenerationTests(unittest.TestCase):
             self.assertIn(required_line, stash_text.splitlines())
 
         groups = parse_stash_groups(stash_text)
-        self.assertEqual(len(groups), 36)
+        self.assertEqual(len(groups), 37)
         for name, default_name in self.settings["default_choices"].items():
             with self.subTest(group=name):
                 grp = groups[name]
@@ -382,6 +382,64 @@ class GenerationTests(unittest.TestCase):
             with self.subTest(bad_ssids=bad_ssids), self.assertRaises(build.BuildError):
                 build.generate_stash(ini, self.settings, home_ssids_override=bad_ssids)
 
+    def test_stash_apns_fallback_group_and_rules(self):
+        ini = self.output()
+        self.assertNotIn("📲 苹果推送", ini)
+        self.assertNotIn("push.apple.com", ini)
+
+        stash_text = build.generate_stash(ini, self.settings,
+                                          home_ssids_override=["Home_2G", "Home_5G"])
+        groups = parse_stash_groups(stash_text)
+        self.assertIn("📲 苹果推送", groups)
+        apns = groups["📲 苹果推送"]
+        self.assertEqual(apns["type"], "fallback")
+        self.assertEqual(apns["proxies"], [
+            "🇺🇸 美国节点", "🇸🇬 新加坡节点", "🇯🇵 日本节点",
+            "🇼🇸 台湾节点", "🇭🇰 香港节点", "🇰🇷 韩国节点", "DIRECT",
+        ])
+        self.assertEqual(apns["url"], "http://captive.apple.com/hotspot-detect.html")
+        self.assertEqual(apns["interval"], 180)
+        self.assertFalse(apns.get("include-all", False))
+        self.assertNotIn("ssid-policy", apns)
+
+        rules = parse_stash_rules(stash_text)
+        expected_apns_rules = [
+            "DOMAIN-SUFFIX,push.apple.com,📲 苹果推送",
+            "IP-CIDR,17.249.0.0/16,📲 苹果推送,no-resolve",
+            "IP-CIDR,17.252.0.0/16,📲 苹果推送,no-resolve",
+            "IP-CIDR,17.57.144.0/22,📲 苹果推送,no-resolve",
+            "IP-CIDR,17.188.128.0/18,📲 苹果推送,no-resolve",
+            "IP-CIDR,17.188.20.0/23,📲 苹果推送,no-resolve",
+            "IP-CIDR6,2620:149:a44::/48,📲 苹果推送,no-resolve",
+            "IP-CIDR6,2403:300:a42::/48,📲 苹果推送,no-resolve",
+            "IP-CIDR6,2403:300:a51::/48,📲 苹果推送,no-resolve",
+            "IP-CIDR6,2a01:b740:a42::/48,📲 苹果推送,no-resolve",
+        ]
+        geoip_private_idx = rules.index("GEOIP,private,🎯 全球直连,no-resolve")
+        self.assertEqual(rules[geoip_private_idx + 1:geoip_private_idx + 11], expected_apns_rules)
+        direct_idx = rules.index("RULE-SET,Custom_Direct_Domain,🎯 全球直连")
+        apple_idx = rules.index("GEOSITE,apple,🍎 苹果服务")
+        self.assertLess(geoip_private_idx + 10, direct_idx)
+        self.assertLess(geoip_private_idx + 10, apple_idx)
+
+        without_apns = copy.deepcopy(self.settings)
+        del without_apns["stash"]["apns"]
+        self.assertEqual(len(parse_stash_groups(self.stash_output(settings=without_apns))), 36)
+
+        bad_cases = [
+            lambda s: s["stash"]["apns"]["proxies"].append("不存在的组"),
+            lambda s: s["stash"]["apns"].update({"name": "🍎 苹果服务"}),
+            lambda s: s["stash"]["apns"].update({"url": "ftp://example.com"}),
+            lambda s: s["stash"]["apns"].update({"interval": 0}),
+            lambda s: s["stash"]["apns"].update({"interval": True}),
+            lambda s: s["stash"]["apns"]["rules"].append("MATCH,invalid"),
+        ]
+        for mutate in bad_cases:
+            bad_settings = copy.deepcopy(self.settings)
+            mutate(bad_settings)
+            with self.assertRaises(build.BuildError):
+                self.stash_output(settings=bad_settings)
+
     def test_stash_icon_optional_and_validated(self):
         settings = copy.deepcopy(self.settings)
         del settings["stash"]["icon"]
@@ -442,7 +500,7 @@ class GenerationTests(unittest.TestCase):
         ini = build.generate(vendor_source, self.settings)
         stash = build.generate_stash(ini, self.settings)
         self.assertEqual(len(build.group_index(ini.splitlines())), 36)
-        self.assertEqual(len(parse_stash_groups(stash)), 36)
+        self.assertEqual(len(parse_stash_groups(stash)), 37)
 
     def test_failure_preserves_previous_published_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:

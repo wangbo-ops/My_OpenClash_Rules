@@ -283,12 +283,58 @@ def validate_stash_settings(settings, home_ssids_override=None):
         values = dns[key]
         require(isinstance(values, list) and values, f"stash.dns.{key} must be a nonempty list")
         dns_lists[key] = [token(item) for item in values]
+    apns = stash.get("apns")
+    apns_cfg = None
+    if apns is not None:
+        require(isinstance(apns, dict), "stash.apns must be an object")
+        apns_name = token(apns["name"])
+        require(apns_name not in BUILTINS, f"Reserved APNs group name: {apns_name}")
+        apns_proxies_raw = apns["proxies"]
+        require(isinstance(apns_proxies_raw, list) and bool(apns_proxies_raw),
+                "stash.apns.proxies must be a nonempty list")
+        apns_proxies = [token(proxy_name) for proxy_name in apns_proxies_raw]
+        require(len(set(apns_proxies)) == len(apns_proxies), "Duplicate stash.apns.proxies entry")
+        require(apns_name not in apns_proxies,
+                f"stash.apns.proxies cannot reference itself: {apns_name}")
+        apns_url = token(apns["url"])
+        require(apns_url.startswith(("http://", "https://")), f"Invalid stash.apns.url: {apns_url}")
+        apns_interval = apns["interval"]
+        require(isinstance(apns_interval, int) and not isinstance(apns_interval, bool)
+                and apns_interval > 0, "stash.apns.interval must be a positive integer")
+        apns_rules_raw = apns["rules"]
+        require(isinstance(apns_rules_raw, list) and bool(apns_rules_raw),
+                "stash.apns.rules must be a nonempty list")
+        apns_rules = []
+        for raw_spec in apns_rules_raw:
+            spec = token(raw_spec)
+            parts = spec.split(",")
+            rule_kind = parts[0]
+            if rule_kind in {"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"}:
+                require(len(parts) == 2 and bool(parts[1].strip()),
+                        f"Invalid APNs domain rule: {spec}")
+            elif rule_kind in {"IP-CIDR", "IP-CIDR6"}:
+                require(len(parts) in {2, 3} and bool(parts[1].strip()),
+                        f"Invalid APNs IP rule: {spec}")
+                if len(parts) == 3:
+                    require(parts[2] == "no-resolve", f"Unsupported APNs rule option: {spec}")
+            else:
+                raise BuildError(f"Unsupported APNs rule type: {spec}")
+            apns_rules.append(spec)
+        require(len(set(apns_rules)) == len(apns_rules), "Duplicate stash.apns.rules entry")
+        apns_cfg = {
+            "name": apns_name,
+            "proxies": apns_proxies,
+            "url": apns_url,
+            "interval": apns_interval,
+            "rules": apns_rules,
+        }
     return {
         "name": stash_name,
         "desc": stash_desc,
         "icon": stash_icon,
         "home_ssids": validated_ssids,
         "fake_ip_range": fake_ip_range,
+        "apns": apns_cfg,
         **dns_lists,
     }
 
@@ -441,6 +487,42 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
         stash_groups.append(entry)
         stash_group_map[name] = entry
 
+    apns_formatted_rules = []
+    if stash_cfg["apns"] is not None:
+        apns_cfg = stash_cfg["apns"]
+        apns_name = apns_cfg["name"]
+        require(apns_name not in stash_group_map, f"Duplicate Stash group: {apns_name}")
+        for proxy_name in apns_cfg["proxies"]:
+            require(proxy_name in stash_group_map or proxy_name in BUILTINS,
+                    f"Stash APNs proxy not found: {proxy_name}")
+        require("🍎 苹果服务" in stash_group_map, "Missing Stash anchor group: 🍎 苹果服务")
+        apns_entry = {
+            "name": apns_name,
+            "type": "fallback",
+            "proxies": list(apns_cfg["proxies"]),
+            "include_all": False,
+            "filter": None,
+            "url": apns_cfg["url"],
+            "interval": apns_cfg["interval"],
+            "tolerance": None,
+            "ssid_policy": None,
+        }
+        apple_group_idx = next(i for i, g in enumerate(stash_groups) if g["name"] == "🍎 苹果服务")
+        stash_groups.insert(apple_group_idx, apns_entry)
+        stash_group_map[apns_name] = apns_entry
+
+        for spec in apns_cfg["rules"]:
+            parts = spec.split(",")
+            if len(parts) == 2:
+                apns_formatted_rules.append(f"{parts[0]},{parts[1]},{apns_name}")
+            else:
+                apns_formatted_rules.append(f"{parts[0]},{parts[1]},{apns_name},{parts[2]}")
+
+        anchor_rule = "GEOIP,private,🎯 全球直连,no-resolve"
+        require(rules.count(anchor_rule) == 1, f"Missing/duplicate Stash rule anchor: {anchor_rule}")
+        insert_idx = rules.index(anchor_rule) + 1
+        rules[insert_idx:insert_idx] = apns_formatted_rules
+
     lines_out = [
         "# Generated personal Stash 5.0+ override; edit custom/settings.json, not this file.",
         "# Upstream: https://github.com/" + UPSTREAM,
@@ -556,6 +638,22 @@ def generate_stash(ini_output, settings, home_ssids_override=None):
         policy = stash_group_map[name]["ssid_policy"]
         require(policy is not None and all(policy.get(s) == "DIRECT" for s in stash_cfg["home_ssids"]),
                 f"Routing target missing home Wi-Fi DIRECT policy: {name}")
+
+    if stash_cfg["apns"] is not None:
+        apns_name = stash_cfg["apns"]["name"]
+        apns_grp = stash_group_map.get(apns_name)
+        require(apns_grp is not None and apns_grp["type"] == "fallback"
+                and apns_grp["ssid_policy"] is None,
+                f"Invalid Stash APNs group invariants: {apns_name}")
+        anchor_idx = rules.index("GEOIP,private,🎯 全球直连,no-resolve")
+        direct_idx = (rules.index("RULE-SET,Custom_Direct_Domain,🎯 全球直连")
+                      if "RULE-SET,Custom_Direct_Domain,🎯 全球直连" in rules else len(rules))
+        apple_rule_idx = (rules.index("GEOSITE,apple,🍎 苹果服务")
+                          if "GEOSITE,apple,🍎 苹果服务" in rules else len(rules))
+        for formatted_rule in apns_formatted_rules:
+            r_idx = rules.index(formatted_rule)
+            require(anchor_idx < r_idx < direct_idx and r_idx < apple_rule_idx,
+                    f"APNs rule out of order: {formatted_rule}")
 
     return result
 
