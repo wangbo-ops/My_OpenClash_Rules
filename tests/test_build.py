@@ -2,6 +2,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -9,6 +10,64 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("build", ROOT / "scripts/build.py")
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
+
+
+def parse_stash_groups(stash_text):
+    """Parse proxy-groups from the deterministic Stash override output using stdlib only."""
+    lines = stash_text.splitlines()
+    start = lines.index("proxy-groups: #!replace") + 1
+    groups = {}
+    current = None
+    section = None
+    for line in lines[start:]:
+        if line and not line.startswith(" "):
+            break
+        if line.startswith("  - name: "):
+            name = json.loads(line[len("  - name: "):])
+            current = {"name": name, "proxies": []}
+            groups[name] = current
+            section = None
+        elif line.startswith("    type: "):
+            current["type"] = line[len("    type: "):]
+            section = None
+        elif line == "    proxies:":
+            section = "proxies"
+        elif line == "    ssid-policy:":
+            current["ssid-policy"] = {}
+            section = "ssid-policy"
+        elif line.startswith("    include-all: "):
+            current["include-all"] = line.endswith("true")
+            section = None
+        elif line.startswith("    filter: "):
+            current["filter"] = json.loads(line[len("    filter: "):])
+            section = None
+        elif line.startswith("    url: "):
+            current["url"] = json.loads(line[len("    url: "):])
+            section = None
+        elif line.startswith("    interval: "):
+            current["interval"] = int(line[len("    interval: "):])
+            section = None
+        elif line.startswith("    tolerance: "):
+            current["tolerance"] = int(line[len("    tolerance: "):])
+            section = None
+        elif section == "proxies" and line.startswith("      - "):
+            current["proxies"].append(json.loads(line[len("      - "):]))
+        elif section == "ssid-policy" and line.startswith("      "):
+            k, v = line.strip().split(": ", 1)
+            current["ssid-policy"][json.loads(k)] = json.loads(v)
+    return groups
+
+
+def parse_stash_rules(stash_text):
+    lines = stash_text.splitlines()
+    start = lines.index("rules: #!replace") + 1
+    rules = []
+    for line in lines[start:]:
+        if line and not line.startswith(" "):
+            break
+        if line.startswith("  - "):
+            rules.append(json.loads(line[len("  - "):]))
+    return rules
 
 
 class GenerationTests(unittest.TestCase):
@@ -20,17 +79,24 @@ class GenerationTests(unittest.TestCase):
         return build.generate(self.source if source is None else source,
                               self.settings if settings is None else settings)
 
+    def stash_output(self, source=None, settings=None):
+        cfg = self.settings if settings is None else settings
+        ini = self.output(source=source, settings=cfg)
+        return build.generate_stash(ini, cfg)
+
     def test_personal_policy_and_rule_priority(self):
         output = self.output()
         groups = build.group_index(output.splitlines())
         for name in self.settings["select_groups"]:
             self.assertEqual(groups[name][1][1], "select")
             self.assertFalse(any(x.startswith("https://") for x in groups[name][1]))
+        for name, default_name in self.settings["default_choices"].items():
+            with self.subTest(group=name):
+                self.assertEqual(groups[name][1][2], "[]" + default_name)
         pay = groups[self.settings["paypal"]["name"]][1]
-        self.assertEqual(pay[2], "[]🎯 全球直连")
+        self.assertEqual(pay[2], "[]🇺🇸 美国节点")
         self.assertEqual(pay[-1], ".*")
         self.assertNotIn("🏠 家宽节点", groups)
-        self.assertNotIn("[]🏠 家宽节点", pay)
         rules = [x for x in output.splitlines() if x.startswith("ruleset=")]
         index = rules.index("ruleset=💳 PayPal,[]GEOSITE,paypal")
         self.assertEqual(rules[index - 1:index + 2], [
@@ -96,16 +162,39 @@ class GenerationTests(unittest.TestCase):
         before = build.group_index(self.source.splitlines())
         after = build.group_index(self.output().splitlines())
         selected = set(self.settings["select_groups"])
+        defaults = self.settings["default_choices"]
         for name, (_, fields) in before.items():
             with self.subTest(group=name):
                 if name in selected:
                     self.assertEqual(after[name][1], [name, "select", *fields[2:-2]])
+                elif name in defaults:
+                    target = "[]" + defaults[name]
+                    self.assertEqual(after[name][1][2], target)
+                    self.assertEqual(after[name][1][:2], fields[:2])
+                    self.assertEqual(set(after[name][1][2:]), set(fields[2:]))
+                    self.assertEqual(len(after[name][1]), len(fields))
                 else:
                     self.assertEqual(after[name][1], fields)
         expected_rules = [x for x in self.source.splitlines() if x.startswith(build.RULE)]
         actual_rules = [x for x in self.output().splitlines() if x.startswith(build.RULE)
                         and x != "ruleset=💳 PayPal,[]GEOSITE,paypal"]
         self.assertEqual(actual_rules, expected_rules)
+
+    def test_invalid_default_choice_stops_build(self):
+        settings = copy.deepcopy(self.settings)
+        settings["default_choices"]["不存在的组"] = "🇺🇸 美国节点"
+        with self.assertRaises(build.BuildError):
+            self.output(settings=settings)
+
+        settings = copy.deepcopy(self.settings)
+        settings["default_choices"]["🔀 非标端口"] = "🇺🇸 美国节点"
+        with self.assertRaises(build.BuildError):
+            self.output(settings=settings)
+
+        settings = copy.deepcopy(self.settings)
+        settings["default_choices"]["🇺🇸 美国节点"] = "DIRECT"
+        with self.assertRaises(build.BuildError):
+            self.output(settings=settings)
 
     def test_invalid_health_check_layout_stops_build(self):
         line = next(x for x in self.source.splitlines() if x.startswith("custom_proxy_group=🇺🇸 美国节点`"))
@@ -165,11 +254,115 @@ class GenerationTests(unittest.TestCase):
         replacement = build.GROUP + "`".join([fields[0], "select", *fields[2:-2]])
         self.assertIn(replacement, self.output(self.source.replace(line, replacement)))
 
+    def test_stash_override_structure_and_ssid_policy(self):
+        stash_text = self.stash_output()
+        for required_line in [
+            "arguments-version: 1",
+            "  home_ssid:",
+            "    type: input",
+            '    default: "Home_WiFi"',
+            "    required: true",
+            "mode: rule",
+            "dns: #!replace",
+            '  fake-ip-range: "198.19.0.1/16"',
+            '    - "system"',
+            "proxy-groups: #!replace",
+            "rule-providers: #!replace",
+            "rules: #!replace",
+        ]:
+            self.assertIn(required_line, stash_text.splitlines())
+
+        groups = parse_stash_groups(stash_text)
+        self.assertEqual(len(groups), 36)
+        for name, default_name in self.settings["default_choices"].items():
+            with self.subTest(group=name):
+                grp = groups[name]
+                self.assertIn("DIRECT", grp["proxies"])
+                self.assertEqual(grp["ssid-policy"], {
+                    "${args.home_ssid}": "DIRECT",
+                    "default": default_name,
+                    "cellular": default_name,
+                })
+        for name in [*self.settings["select_groups"], "♻️ 自动选择", "🎯 全球直连"]:
+            with self.subTest(excluded=name):
+                self.assertNotIn("ssid-policy", groups[name])
+
+        rules = parse_stash_rules(stash_text)
+        self.assertEqual(rules[0], "GEOSITE,private,🎯 全球直连")
+        self.assertEqual(rules[-1], "MATCH,🐟 漏网之鱼")
+        self.assertIn("GEOSITE,paypal,💳 PayPal", rules)
+        self.assertIn("GEOIP,telegram,💬 即时通讯,no-resolve", rules)
+        self.assertIn("RULE-SET,Custom_Direct_Domain,🎯 全球直连", rules)
+        self.assertIn("RULE-SET,Custom_Port_Direct,🔀 非标端口", rules)
+
+    def test_stash_direct_group_preserves_health_check_url(self):
+        fixture_groups = parse_stash_groups(self.stash_output())
+        direct = fixture_groups["🎯 全球直连"]
+        self.assertEqual(direct["proxies"], ["DIRECT"])
+        self.assertEqual(direct["url"], "http://wifi.vivo.com.cn/generate_204")
+        self.assertNotIn("ssid-policy", direct)
+
+        vendor_source = (ROOT / "vendor/Custom_Clash.ini").read_text(encoding="utf-8")
+        vendor_groups = parse_stash_groups(self.stash_output(source=vendor_source))
+        self.assertEqual(vendor_groups["🎯 全球直连"]["proxies"], ["DIRECT"])
+        self.assertEqual(vendor_groups["🎯 全球直连"]["url"], "https://www.gstatic.com/generate_204")
+
+    def test_stash_japan_regex_re2_compatible(self):
+        groups = parse_stash_groups(self.stash_output())
+        jp_filter = groups["🇯🇵 日本节点"]["filter"]
+        self.assertNotIn("(?<!", jp_filter)
+        self.assertIn("(?:^|[^尼-])日", jp_filter)
+        pattern = re.compile(jp_filter)
+        for should_match in ["日本 01", "中日 01", "日 01", "JP 01"]:
+            self.assertIsNotNone(pattern.search(should_match), should_match)
+        for should_not_match in ["尼日利亚 01", "IPLC-日 01"]:
+            self.assertIsNone(pattern.search(should_not_match), should_not_match)
+
+        bad_source = self.source.replace("(?<!尼|-)日", "(?<!排除)日")
+        with self.assertRaises(build.BuildError):
+            self.stash_output(source=bad_source)
+
+    def test_stash_override_has_no_adblock_conflicting_keys(self):
+        stash_text = self.stash_output()
+        top_keys = {
+            line.split(":", 1)[0]
+            for line in stash_text.splitlines()
+            if line and not line.startswith(("#", " ")) and ":" in line
+        }
+        self.assertTrue(top_keys.isdisjoint(build.FORBIDDEN_STASH_KEYS))
+
+    def test_stash_upstream_new_rule_and_group_survive(self):
+        new_rule = "ruleset=新服务,[]GEOSITE,example\n"
+        new_group = "custom_proxy_group=新服务`select`[]🚀 手动选择\n"
+        source = (self.source
+                  .replace("ruleset=🚀 手动选择,[]GEOSITE,gfw\n",
+                           new_rule + "ruleset=🚀 手动选择,[]GEOSITE,gfw\n")
+                  .replace(";设置节点分组标志位", ";设置节点分组标志位\n" + new_group.rstrip()))
+        stash_text = self.stash_output(source=source)
+        groups = parse_stash_groups(stash_text)
+        self.assertEqual(groups["新服务"]["proxies"], ["🚀 手动选择", "DIRECT"])
+        self.assertEqual(groups["新服务"]["ssid-policy"], {
+            "${args.home_ssid}": "DIRECT",
+            "default": "🚀 手动选择",
+            "cellular": "🚀 手动选择",
+        })
+        self.assertIn("GEOSITE,example,新服务", parse_stash_rules(stash_text))
+
+    def test_vendor_snapshot_builds_cleanly(self):
+        vendor_source = (ROOT / "vendor/Custom_Clash.ini").read_text(encoding="utf-8")
+        ini = build.generate(vendor_source, self.settings)
+        stash = build.generate_stash(ini, self.settings)
+        self.assertEqual(len(build.group_index(ini.splitlines())), 36)
+        self.assertEqual(len(parse_stash_groups(stash)), 36)
+
     def test_failure_preserves_previous_published_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build.run(self.source, "a" * 40, ROOT / "custom/settings.json", root)
             before = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            self.assertIn("cfg/Custom_Stash.stoverride", before)
+            metadata = json.loads(before["upstream-version.json"])
+            self.assertIn("stash_output_sha256", metadata)
             with self.assertRaises(build.BuildError):
                 build.run(self.source.replace("🇺🇸 美国节点", "新美国组"), "b" * 40,
                           ROOT / "custom/settings.json", root)

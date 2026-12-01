@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a personal template from a pinned upstream revision. Stdlib only."""
+"""Generate personal OpenClash INI and Stash override templates. Stdlib only."""
 import argparse
 import base64
 import hashlib
@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ PAYPAL_RULE_ANCHORS = ["ruleset=🌎 国外媒体,[]GEOSITE,category-entertainme
                        "ruleset=🛒 国外电商,[]GEOSITE,category-ecommerce"]
 PAYPAL_GROUP_ANCHORS = ["Ⓜ️ 微软服务", "🎮 游戏平台"]
 BUILTINS = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
+FORBIDDEN_STASH_KEYS = {"http", "mitm", "url-rewrite", "script-providers", "script", "tiles"}
 
 
 class BuildError(ValueError):
@@ -65,6 +67,20 @@ def to_select(fields):
     require(re.fullmatch(r"\d+(?:,\d*){0,2}", fields[-1]) is not None,
             f"Unrecognized health-check interval: {fields[0]}")
     return [fields[0], "select", *fields[2:-2]]
+
+
+def set_default_choice(fields, default_name):
+    """Put default_name first among choices of a select group."""
+    require(fields[1] == "select", f"Default choice requires select group: {fields[0]}")
+    if len(fields) > 2 and fields[-1].startswith(("http://", "https://")):
+        choices, suffix = fields[2:-1], [fields[-1]]
+    else:
+        choices, suffix = fields[2:], []
+    require(not any(x.startswith(("http://", "https://")) for x in choices),
+            f"Unexpected URL in select group choices: {fields[0]}")
+    target = "[]" + default_name
+    require(target in choices, f"Missing default choice {default_name} in {fields[0]}")
+    return [fields[0], "select", target, *[x for x in choices if x != target], *suffix]
 
 
 def insertion_anchor(items, anchors):
@@ -129,6 +145,15 @@ def generate(source, settings):
         token(name)
     require(len(set(choices)) == len(choices), "Duplicate PayPal choices")
     require(type(paypal["include_all_nodes"]) is bool, "include_all_nodes must be boolean")
+    default_choices = settings.get("default_choices", {})
+    require(isinstance(default_choices, dict), "default_choices must be an object")
+    for group_name, choice_name in default_choices.items():
+        token(group_name)
+        token(choice_name)
+        require(group_name not in wanted and group_name != "🎯 全球直连",
+                f"Cannot configure default_choice for regional/direct group: {group_name}")
+        require(group_name in groups or group_name == pay_name,
+                f"Unknown group in default_choices: {group_name}")
     require(not any(re.search(r",\[\]GEOSITE,paypal(?:,|$)", line, re.I)
                     for line in lines if line.startswith(RULE)),
             "Upstream now contains a PayPal GeoSite rule; review required")
@@ -149,9 +174,20 @@ def generate(source, settings):
             expected_groups[name] = modified
             replacements[index] = GROUP + "`".join(modified)
 
+    for name, default_name in default_choices.items():
+        if name == pay_name:
+            continue
+        index, fields = groups[name]
+        modified = set_default_choice(fields, default_name)
+        if modified != fields:
+            expected_groups[name] = modified
+            replacements[index] = GROUP + "`".join(modified)
+
     pay_fields = [pay_name, "select", *["[]" + v for v in choices]]
     if paypal["include_all_nodes"]:
         pay_fields.append(".*")
+    if pay_name in default_choices:
+        pay_fields = set_default_choice(pay_fields, default_choices[pay_name])
     pay_line = GROUP + "`".join(pay_fields)
     rule_line = RULE + pay_name + ",[]GEOSITE,paypal"
     insertions = {
@@ -175,6 +211,9 @@ def generate(source, settings):
     final_groups = group_index(output)
     for name, fields in expected_groups.items():
         require(final_groups[name][1] == fields, f"Group customization failed: {name}")
+    for name, default_name in default_choices.items():
+        require(final_groups[name][1][2] == "[]" + default_name,
+                f"Default choice verification failed: {name}")
     require(output.count(pay_line) == output.count(rule_line) == 1,
             "Personal group/rule count mismatch")
     for items, anchors, inserted in [
@@ -187,9 +226,333 @@ def generate(source, settings):
     validate_references(output)
     header = ("; Generated personal derivative; edit custom/settings.json, not this file.\n"
               "; Upstream: https://github.com/" + UPSTREAM + "\n"
-              "; Changes: PayPal rule/group, regional select groups.\n"
+              "; Changes: PayPal rule/group, regional select groups, default group choices.\n"
               "; Template license: CC BY-SA 4.0; see LICENCE and NOTICE.md.\n")
     return header + "\n".join(output) + "\n"
+
+
+def yaml_scalar(value):
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is int:
+        return str(value)
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def to_re2_filter(pattern):
+    """Rewrite known PCRE lookbehinds to RE2-safe equivalents and reject unsupported constructs."""
+    result = pattern.replace("(?<!尼|-)日", "(?:^|[^尼-])日")
+    require(not re.search(r"\(\?(?:<!|<=|!|=)", result),
+            f"Unsupported RE2 lookaround in Stash filter: {pattern}")
+    require(not re.search(r"(?<!\\)\\[1-9]", result),
+            f"Unsupported RE2 backreference in Stash filter: {pattern}")
+    re.compile(result)
+    return result
+
+
+def validate_stash_settings(settings):
+    stash = settings["stash"]
+    require(isinstance(stash, dict), "stash must be an object")
+    stash_name = token(stash["name"])
+    stash_desc = token(stash["desc"])
+    home_ssid_arg = token(stash["home_ssid_arg"])
+    require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", home_ssid_arg) is not None,
+            f"Invalid Stash argument key: {home_ssid_arg}")
+    home_ssid_title = token(stash["home_ssid_title"])
+    home_ssid_desc = token(stash["home_ssid_desc"])
+    home_ssid_default = token(stash["home_ssid_default"])
+    dns = stash["dns"]
+    require(isinstance(dns, dict), "stash.dns must be an object")
+    fake_ip_range = token(dns["fake_ip_range"])
+    require(re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}", fake_ip_range) is not None,
+            f"Invalid fake_ip_range: {fake_ip_range}")
+    addr, prefix = fake_ip_range.split("/")
+    require(all(0 <= int(octet) <= 255 for octet in addr.split(".")) and 0 <= int(prefix) <= 32,
+            f"Out-of-range fake_ip_range: {fake_ip_range}")
+    dns_lists = {}
+    for key in ("default_nameserver", "nameserver", "fake_ip_filter"):
+        values = dns[key]
+        require(isinstance(values, list) and values, f"stash.dns.{key} must be a nonempty list")
+        dns_lists[key] = [token(item) for item in values]
+    return {
+        "name": stash_name,
+        "desc": stash_desc,
+        "home_ssid_arg": home_ssid_arg,
+        "home_ssid_title": home_ssid_title,
+        "home_ssid_desc": home_ssid_desc,
+        "home_ssid_default": home_ssid_default,
+        "fake_ip_range": fake_ip_range,
+        **dns_lists,
+    }
+
+
+def generate_stash(ini_output, settings):
+    """Generate a Stash 5.0+ .stoverride file from the validated INI template."""
+    stash_cfg = validate_stash_settings(settings)
+    select_groups = set(settings["select_groups"])
+    default_choices = settings.get("default_choices", {})
+    ini_lines = ini_output.splitlines()
+    ini_groups = group_index(ini_lines)
+
+    rules = []
+    rule_targets = []
+    rule_providers = {}
+    saw_final = False
+    fmt_map = {".mrs": "mrs", ".yaml": "yaml", ".yml": "yaml", ".list": "text", ".txt": "text"}
+
+    for line in ini_lines:
+        if not line.startswith(RULE):
+            continue
+        require(not saw_final, "Rules found after FINAL")
+        body = line[len(RULE):]
+        require("," in body, f"Malformed rule: {line}")
+        target, spec = body.split(",", 1)
+        require(target in ini_groups or target in BUILTINS, f"Missing rule target: {target}")
+        rule_targets.append(target)
+        if spec == "[]FINAL":
+            rules.append(f"MATCH,{target}")
+            saw_final = True
+        elif spec.startswith("[]GEOSITE,"):
+            value = spec[len("[]GEOSITE,"):]
+            require(bool(value) and "," not in value, f"Unsupported GEOSITE rule: {line}")
+            rules.append(f"GEOSITE,{value},{target}")
+        elif spec.startswith("[]GEOIP,"):
+            parts = spec[len("[]GEOIP,"):].split(",")
+            require(len(parts) in {1, 2} and bool(parts[0]), f"Unsupported GEOIP rule: {line}")
+            if len(parts) == 2:
+                require(parts[1] == "no-resolve", f"Unsupported GEOIP option: {line}")
+                rules.append(f"GEOIP,{parts[0]},{target},no-resolve")
+            else:
+                rules.append(f"GEOIP,{parts[0]},{target}")
+        elif spec.startswith(("clash-domain:", "clash-classic:")):
+            kind, rest = spec.split(":", 1)
+            behavior = "domain" if kind == "clash-domain" else "classical"
+            require("," in rest, f"Missing interval in ruleset: {line}")
+            url, interval_str = rest.rsplit(",", 1)
+            require(url.startswith(("http://", "https://")), f"Invalid ruleset URL: {url}")
+            require(re.fullmatch(r"[1-9]\d*", interval_str) is not None,
+                    f"Invalid ruleset interval: {interval_str}")
+            parsed_path = Path(urllib.parse.urlparse(url).path)
+            ext = parsed_path.suffix.lower()
+            require(ext in fmt_map, f"Unsupported ruleset format: {url}")
+            provider_name = parsed_path.stem
+            require(re.fullmatch(r"[A-Za-z0-9_.-]+", provider_name) is not None,
+                    f"Invalid provider name: {provider_name}")
+            provider_spec = {
+                "type": "http",
+                "behavior": behavior,
+                "format": fmt_map[ext],
+                "url": url,
+                "interval": int(interval_str),
+            }
+            if provider_name in rule_providers:
+                require(rule_providers[provider_name] == provider_spec,
+                        f"Conflicting rule-provider name: {provider_name}")
+            else:
+                rule_providers[provider_name] = provider_spec
+            rules.append(f"RULE-SET,{provider_name},{target}")
+        else:
+            raise BuildError(f"Unsupported ruleset syntax for Stash: {line}")
+
+    require(saw_final, "Missing FINAL rule for Stash")
+    routing_targets = {t for t in rule_targets if t not in BUILTINS and t != "🎯 全球直连"}
+
+    home_arg_ref = "${args." + stash_cfg["home_ssid_arg"] + "}"
+    stash_groups = []
+    stash_group_map = {}
+
+    for name, (_, fields) in ini_groups.items():
+        kind = fields[1]
+        require(kind in {"select", "url-test", "fallback", "load-balance"},
+                f"Unsupported group type for Stash: {name} / {kind}")
+        group_url = None
+        interval = None
+        tolerance = None
+        if kind == "select":
+            if len(fields) > 2 and fields[-1].startswith(("http://", "https://")):
+                items, group_url = fields[2:-1], fields[-1]
+            else:
+                items = fields[2:]
+            require(not any(x.startswith(("http://", "https://")) for x in items),
+                    f"Unexpected URL in select group choices: {name}")
+        else:
+            require(len(fields) >= 5 and fields[-2].startswith(("http://", "https://")),
+                    f"Unrecognized health-check layout: {name}")
+            require(re.fullmatch(r"\d+(?:,\d*){0,2}", fields[-1]) is not None,
+                    f"Unrecognized health-check interval: {name}")
+            items = fields[2:-2]
+            group_url = fields[-2]
+            iv_parts = fields[-1].split(",")
+            interval = int(iv_parts[0])
+            if len(iv_parts) == 3 and iv_parts[2]:
+                tolerance = int(iv_parts[2])
+
+        proxies = []
+        include_all = False
+        filter_regex = None
+        for item in items:
+            if item.startswith("[]"):
+                proxies.append(item[2:])
+            elif item == ".*":
+                include_all = True
+            else:
+                require(filter_regex is None, f"Multiple filter regexes in group: {name}")
+                include_all = True
+                filter_regex = to_re2_filter(item)
+
+        needs_ssid_policy = (
+            (name in default_choices or name in routing_targets)
+            and name not in select_groups
+            and name != "🎯 全球直连"
+        )
+        ssid_policy = None
+        if needs_ssid_policy:
+            require(kind == "select", f"Group needing ssid-policy must be select: {name}")
+            require(bool(proxies), f"Group needing ssid-policy has no proxies: {name}")
+            outside_target = default_choices.get(name, proxies[0])
+            require(outside_target in proxies or outside_target in BUILTINS,
+                    f"Invalid outside target {outside_target} for {name}")
+            if "DIRECT" not in proxies:
+                proxies.append("DIRECT")
+            ssid_policy = {
+                home_arg_ref: "DIRECT",
+                "default": outside_target,
+                "cellular": outside_target,
+            }
+
+        entry = {
+            "name": name,
+            "type": kind,
+            "proxies": proxies,
+            "include_all": include_all,
+            "filter": filter_regex,
+            "url": group_url,
+            "interval": interval,
+            "tolerance": tolerance,
+            "ssid_policy": ssid_policy,
+        }
+        stash_groups.append(entry)
+        stash_group_map[name] = entry
+
+    lines_out = [
+        "# Generated personal Stash 5.0+ override; edit custom/settings.json, not this file.",
+        "# Upstream: https://github.com/" + UPSTREAM,
+        "# Usage: Place this override at the TOP of Stash's Override list, ABOVE all ad-block overrides.",
+        "# Template license: CC BY-SA 4.0; see LICENCE and NOTICE.md.",
+        "",
+        f"name: {yaml_scalar(stash_cfg['name'])}",
+        f"desc: {yaml_scalar(stash_cfg['desc'])}",
+        "arguments-version: 1",
+        "arguments:",
+        f"  {stash_cfg['home_ssid_arg']}:",
+        "    type: input",
+        f"    title: {yaml_scalar(stash_cfg['home_ssid_title'])}",
+        f"    description: {yaml_scalar(stash_cfg['home_ssid_desc'])}",
+        f"    default: {yaml_scalar(stash_cfg['home_ssid_default'])}",
+        "    required: true",
+        "mode: rule",
+        "dns: #!replace",
+        "  enable: true",
+        "  enhanced-mode: fake-ip",
+        f"  fake-ip-range: {yaml_scalar(stash_cfg['fake_ip_range'])}",
+        "  default-nameserver:",
+        *[f"    - {yaml_scalar(x)}" for x in stash_cfg["default_nameserver"]],
+        "  nameserver:",
+        *[f"    - {yaml_scalar(x)}" for x in stash_cfg["nameserver"]],
+        "  fake-ip-filter:",
+        *[f"    - {yaml_scalar(x)}" for x in stash_cfg["fake_ip_filter"]],
+        "proxy-groups: #!replace",
+    ]
+
+    for grp in stash_groups:
+        lines_out.append(f"  - name: {yaml_scalar(grp['name'])}")
+        lines_out.append(f"    type: {grp['type']}")
+        if grp["proxies"]:
+            lines_out.append("    proxies:")
+            for proxy_name in grp["proxies"]:
+                lines_out.append(f"      - {yaml_scalar(proxy_name)}")
+        if grp["include_all"]:
+            lines_out.append("    include-all: true")
+        if grp["filter"] is not None:
+            lines_out.append(f"    filter: {yaml_scalar(grp['filter'])}")
+        if grp["url"] is not None:
+            lines_out.append(f"    url: {yaml_scalar(grp['url'])}")
+        if grp["interval"] is not None:
+            lines_out.append(f"    interval: {grp['interval']}")
+        if grp["tolerance"] is not None:
+            lines_out.append(f"    tolerance: {grp['tolerance']}")
+        if grp["ssid_policy"] is not None:
+            lines_out.append("    ssid-policy:")
+            for policy_key, policy_val in grp["ssid_policy"].items():
+                lines_out.append(f"      {yaml_scalar(policy_key)}: {yaml_scalar(policy_val)}")
+
+    lines_out.append("rule-providers: #!replace")
+    for prov_name, prov in rule_providers.items():
+        lines_out.append(f"  {prov_name}:")
+        lines_out.append(f"    type: {prov['type']}")
+        lines_out.append(f"    behavior: {prov['behavior']}")
+        lines_out.append(f"    format: {prov['format']}")
+        lines_out.append(f"    url: {yaml_scalar(prov['url'])}")
+        lines_out.append(f"    interval: {prov['interval']}")
+
+    lines_out.append("rules: #!replace")
+    for rule_entry in rules:
+        lines_out.append(f"  - {yaml_scalar(rule_entry)}")
+
+    result = "\n".join(lines_out) + "\n"
+
+    # Fail-Closed post-generation verification for Stash override invariants.
+    top_keys = []
+    for line in lines_out:
+        match = re.match(r"^([A-Za-z0-9_-]+):", line)
+        if match:
+            top_keys.append(match.group(1))
+    require(not (set(top_keys) & FORBIDDEN_STASH_KEYS),
+            f"Forbidden ad-block override keys present: {set(top_keys) & FORBIDDEN_STASH_KEYS}")
+    require(top_keys == [
+        "name", "desc", "arguments-version", "arguments", "mode",
+        "dns", "proxy-groups", "rule-providers", "rules",
+    ], f"Unexpected Stash top-level keys: {top_keys}")
+
+    for rule_entry in rules:
+        parts = rule_entry.split(",")
+        kind = parts[0]
+        target = parts[1] if kind == "MATCH" else parts[2]
+        require(target in stash_group_map or target in BUILTINS,
+                f"Stash rule references missing group: {rule_entry}")
+        if kind == "RULE-SET":
+            require(parts[1] in rule_providers,
+                    f"Stash RULE-SET references missing provider: {rule_entry}")
+
+    for grp in stash_groups:
+        if grp["ssid_policy"] is not None:
+            for policy_target in grp["ssid_policy"].values():
+                require(policy_target in grp["proxies"] or policy_target in BUILTINS,
+                        f"Stash ssid-policy target not in group proxies: {grp['name']} -> {policy_target}")
+                require(policy_target in stash_group_map or policy_target in BUILTINS,
+                        f"Stash ssid-policy references unknown group: {grp['name']} -> {policy_target}")
+
+    direct_grp = stash_group_map.get("🎯 全球直连")
+    require(direct_grp is not None and direct_grp["proxies"] == ["DIRECT"],
+            "Stash direct group must contain only DIRECT in proxies")
+    require(direct_grp["url"] is not None and direct_grp["ssid_policy"] is None,
+            "Stash direct group must preserve url and have no ssid-policy")
+    for name in [*select_groups, "♻️ 自动选择", "🎯 全球直连"]:
+        if name in stash_group_map:
+            require(stash_group_map[name]["ssid_policy"] is None,
+                    f"Group must not have ssid-policy: {name}")
+    for name, expected_default in default_choices.items():
+        require(stash_group_map[name]["ssid_policy"] == {
+            home_arg_ref: "DIRECT",
+            "default": expected_default,
+            "cellular": expected_default,
+        }, f"Stash ssid-policy mismatch for {name}")
+    for name in routing_targets:
+        policy = stash_group_map[name]["ssid_policy"]
+        require(policy is not None and policy[home_arg_ref] == "DIRECT",
+                f"Routing target missing home Wi-Fi DIRECT policy: {name}")
+
+    return result
 
 
 def api_get(path):
@@ -246,6 +609,7 @@ def run(source, sha, settings_path, output_root):
     settings_text = settings_path.read_text(encoding="utf-8")
     settings = json.loads(settings_text)
     result = generate(source, settings)  # Nothing written before all checks pass.
+    stash_result = generate_stash(result, settings)
     metadata = {
         "repository": UPSTREAM,
         "commit": sha,
@@ -253,12 +617,14 @@ def run(source, sha, settings_path, output_root):
         "source_sha256": hashlib.sha256(source.encode()).hexdigest(),
         "settings_sha256": hashlib.sha256(settings_text.encode()).hexdigest(),
         "output_sha256": hashlib.sha256(result.encode()).hexdigest(),
+        "stash_output_sha256": hashlib.sha256(stash_result.encode()).hexdigest(),
     }
     atomic_write(output_root / "vendor/Custom_Clash.ini", source)
     atomic_write(output_root / "cfg/Custom_Clash.ini", result)
+    atomic_write(output_root / "cfg/Custom_Stash.stoverride", stash_result)
     atomic_write(output_root / "upstream-version.json",
                  json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
-    print(f"Validated template: {len(group_index(result.splitlines()))} groups; upstream {sha}")
+    print(f"Validated templates: {len(group_index(result.splitlines()))} groups; upstream {sha}")
 
 
 def main():

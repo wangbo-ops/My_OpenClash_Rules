@@ -1,8 +1,52 @@
 {
   "select_groups": ["🇭🇰 香港节点", "🇺🇸 美国节点", "🇯🇵 日本节点", "🇸🇬 新加坡节点", "🇼🇸 台湾节点", "🇰🇷 韩国节点"],
+  "default_choices": {
+    "🚀 手动选择": "🇺🇸 美国节点",
+    "💬 即时通讯": "🇺🇸 美国节点",
+    "🌐 社交媒体": "🇺🇸 美国节点",
+    "🚀 GitHub": "🇺🇸 美国节点",
+    "🤖 ChatGPT": "🇺🇸 美国节点",
+    "🤖 AI服务": "🇺🇸 美国节点",
+    "🎶 TikTok": "🇸🇬 新加坡节点",
+    "📹 YouTube": "🇺🇸 美国节点",
+    "🎥 Netflix": "🇸🇬 新加坡节点",
+    "🎥 DisneyPlus": "🇸🇬 新加坡节点",
+    "🎥 HBO": "🇸🇬 新加坡节点",
+    "🎥 PrimeVideo": "🇸🇬 新加坡节点",
+    "🎥 AppleTV+": "🇸🇬 新加坡节点",
+    "🎥 Emby": "🇸🇬 新加坡节点",
+    "🎻 Spotify": "🇸🇬 新加坡节点",
+    "📺 Bahamut": "🇼🇸 台湾节点",
+    "🌎 国外媒体": "🇺🇸 美国节点",
+    "🛒 国外电商": "🇺🇸 美国节点",
+    "📢 谷歌FCM": "🇺🇸 美国节点",
+    "🇬 谷歌服务": "🇺🇸 美国节点",
+    "🍎 苹果服务": "🎯 全球直连",
+    "Ⓜ️ 微软服务": "🎯 全球直连",
+    "💳 PayPal": "🇺🇸 美国节点",
+    "🎮 游戏平台": "🇺🇸 美国节点",
+    "🎮 Steam": "🇺🇸 美国节点",
+    "🚀 测速工具": "🎯 全球直连",
+    "🐟 漏网之鱼": "🚀 手动选择",
+    "🔀 非标端口": "🎯 全球直连"
+  },
   "paypal": {
     "name": "💳 PayPal",
-    "choices": ["🎯 全球直连", "🚀 手动选择", "♻️ 自动选择", "🇭🇰 香港节点", "🇺🇸 美国节点", "🇯🇵 日本节点", "🇸🇬 新加坡节点", "🇼🇸 台湾节点", "🇰🇷 韩国节点"],
+    "choices": ["🇺🇸 美国节点", "🎯 全球直连", "🚀 手动选择", "♻️ 自动选择", "🇭🇰 香港节点", "🇯🇵 日本节点", "🇸🇬 新加坡节点", "🇼🇸 台湾节点", "🇰🇷 韩国节点"],
     "include_all_nodes": true
+  },
+  "stash": {
+    "name": "My OpenClash Rules (Stash)",
+    "desc": "同步自 My_OpenClash_Rules；连接家庭 Wi-Fi 自动直连（不影响去广告覆写），外出按预设地区分流。",
+    "home_ssid_arg": "home_ssid",
+    "home_ssid_title": "家庭 Wi-Fi 名称 (SSID)",
+    "home_ssid_desc": "连接该 Wi-Fi 时分流策略组自动切为 DIRECT（仅保存在本机，远程更新保留）。",
+    "home_ssid_default": "Home_WiFi",
+    "dns": {
+      "fake_ip_range": "198.19.0.1/16",
+      "default_nameserver": ["system", "223.5.5.5"],
+      "nameserver": ["system"],
+      "fake_ip_filter": ["*.lan", "*.local", "localhost", "*.home.arpa", "geosite:private"]
+    }
   }
 }
