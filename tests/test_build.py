@@ -256,12 +256,9 @@ class GenerationTests(unittest.TestCase):
 
     def test_stash_override_structure_and_ssid_policy(self):
         stash_text = self.stash_output()
+        self.assertNotIn("arguments-version", stash_text)
+        self.assertNotIn("${args.", stash_text)
         for required_line in [
-            "arguments-version: 1",
-            "  home_ssid:",
-            "    type: input",
-            '    default: "Home_WiFi"',
-            "    required: true",
             "mode: rule",
             "dns: #!replace",
             '  fake-ip-range: "198.19.0.1/16"',
@@ -279,7 +276,7 @@ class GenerationTests(unittest.TestCase):
                 grp = groups[name]
                 self.assertIn("DIRECT", grp["proxies"])
                 self.assertEqual(grp["ssid-policy"], {
-                    "${args.home_ssid}": "DIRECT",
+                    "Home_WiFi": "DIRECT",
                     "default": default_name,
                     "cellular": default_name,
                 })
@@ -342,11 +339,74 @@ class GenerationTests(unittest.TestCase):
         groups = parse_stash_groups(stash_text)
         self.assertEqual(groups["新服务"]["proxies"], ["🚀 手动选择", "DIRECT"])
         self.assertEqual(groups["新服务"]["ssid-policy"], {
-            "${args.home_ssid}": "DIRECT",
+            "Home_WiFi": "DIRECT",
             "default": "🚀 手动选择",
             "cellular": "🚀 手动选择",
         })
         self.assertIn("GEOSITE,example,新服务", parse_stash_rules(stash_text))
+
+    def test_stash_home_ssids_override_and_validation(self):
+        ini = self.output()
+        stash_text = build.generate_stash(ini, self.settings,
+                                          home_ssids_override=["Home_2G", "Home_5G"])
+        groups = parse_stash_groups(stash_text)
+        self.assertEqual(groups["🚀 手动选择"]["ssid-policy"], {
+            "Home_2G": "DIRECT",
+            "Home_5G": "DIRECT",
+            "default": "🇺🇸 美国节点",
+            "cellular": "🇺🇸 美国节点",
+        })
+        self.assertEqual(build.parse_home_ssids("WiFi_A, WiFi_B "), ["WiFi_A", "WiFi_B"])
+        with self.assertRaises(build.BuildError):
+            build.parse_home_ssids("  , ")
+        for bad_ssids in [["default"], ["cellular"], ["WiFi", "WiFi"], ["${args.home_ssid}"]]:
+            with self.subTest(bad_ssids=bad_ssids), self.assertRaises(build.BuildError):
+                build.generate_stash(ini, self.settings, home_ssids_override=bad_ssids)
+
+    def test_publish_gist_skips_unchanged_and_updates_changed(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = json.dumps(payload).encode("utf-8")
+
+            def read(self, limit=-1):
+                return self.payload[:limit] if limit >= 0 else self.payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        calls = []
+
+        def make_opener(existing_content):
+            def fake_opener(request, timeout=30):
+                calls.append((request.get_method(), request.full_url,
+                              request.data.decode("utf-8") if request.data else None))
+                if request.get_method() == "GET":
+                    return FakeResponse({
+                        "files": {
+                            "Custom_Stash.stoverride": {
+                                "truncated": False,
+                                "content": existing_content,
+                            }
+                        }
+                    })
+                return FakeResponse({"id": "a" * 32})
+
+            return fake_opener
+
+        gist_id = "a" * 32
+        self.assertFalse(build.publish_gist("new-content", gist_id, "tok",
+                                            opener=make_opener("new-content")))
+        self.assertEqual([c[0] for c in calls], ["GET"])
+
+        calls.clear()
+        self.assertTrue(build.publish_gist("new-content", gist_id, "tok",
+                                           opener=make_opener("old-content")))
+        self.assertEqual([c[0] for c in calls], ["GET", "PATCH"])
+        self.assertEqual(json.loads(calls[1][2]),
+                         {"files": {"Custom_Stash.stoverride": {"content": "new-content"}}})
 
     def test_vendor_snapshot_builds_cleanly(self):
         vendor_source = (ROOT / "vendor/Custom_Clash.ini").read_text(encoding="utf-8")

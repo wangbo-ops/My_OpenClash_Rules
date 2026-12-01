@@ -250,17 +250,21 @@ def to_re2_filter(pattern):
     return result
 
 
-def validate_stash_settings(settings):
+def validate_stash_settings(settings, home_ssids_override=None):
     stash = settings["stash"]
     require(isinstance(stash, dict), "stash must be an object")
     stash_name = token(stash["name"])
     stash_desc = token(stash["desc"])
-    home_ssid_arg = token(stash["home_ssid_arg"])
-    require(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", home_ssid_arg) is not None,
-            f"Invalid Stash argument key: {home_ssid_arg}")
-    home_ssid_title = token(stash["home_ssid_title"])
-    home_ssid_desc = token(stash["home_ssid_desc"])
-    home_ssid_default = token(stash["home_ssid_default"])
+    home_ssids = stash["home_ssids"] if home_ssids_override is None else home_ssids_override
+    require(isinstance(home_ssids, list) and bool(home_ssids),
+            "stash.home_ssids must be a nonempty list")
+    validated_ssids = []
+    for ssid in home_ssids:
+        token(ssid)
+        require(ssid not in {"default", "cellular"}, f"Reserved SSID name: {ssid}")
+        require("${args." not in ssid, "Parameter references are not allowed in SSID keys")
+        validated_ssids.append(ssid)
+    require(len(set(validated_ssids)) == len(validated_ssids), "Duplicate home_ssids setting")
     dns = stash["dns"]
     require(isinstance(dns, dict), "stash.dns must be an object")
     fake_ip_range = token(dns["fake_ip_range"])
@@ -277,18 +281,15 @@ def validate_stash_settings(settings):
     return {
         "name": stash_name,
         "desc": stash_desc,
-        "home_ssid_arg": home_ssid_arg,
-        "home_ssid_title": home_ssid_title,
-        "home_ssid_desc": home_ssid_desc,
-        "home_ssid_default": home_ssid_default,
+        "home_ssids": validated_ssids,
         "fake_ip_range": fake_ip_range,
         **dns_lists,
     }
 
 
-def generate_stash(ini_output, settings):
+def generate_stash(ini_output, settings, home_ssids_override=None):
     """Generate a Stash 5.0+ .stoverride file from the validated INI template."""
-    stash_cfg = validate_stash_settings(settings)
+    stash_cfg = validate_stash_settings(settings, home_ssids_override=home_ssids_override)
     select_groups = set(settings["select_groups"])
     default_choices = settings.get("default_choices", {})
     ini_lines = ini_output.splitlines()
@@ -357,7 +358,6 @@ def generate_stash(ini_output, settings):
     require(saw_final, "Missing FINAL rule for Stash")
     routing_targets = {t for t in rule_targets if t not in BUILTINS and t != "🎯 全球直连"}
 
-    home_arg_ref = "${args." + stash_cfg["home_ssid_arg"] + "}"
     stash_groups = []
     stash_group_map = {}
 
@@ -414,11 +414,9 @@ def generate_stash(ini_output, settings):
                     f"Invalid outside target {outside_target} for {name}")
             if "DIRECT" not in proxies:
                 proxies.append("DIRECT")
-            ssid_policy = {
-                home_arg_ref: "DIRECT",
-                "default": outside_target,
-                "cellular": outside_target,
-            }
+            ssid_policy = {ssid: "DIRECT" for ssid in stash_cfg["home_ssids"]}
+            ssid_policy["default"] = outside_target
+            ssid_policy["cellular"] = outside_target
 
         entry = {
             "name": name,
@@ -442,14 +440,6 @@ def generate_stash(ini_output, settings):
         "",
         f"name: {yaml_scalar(stash_cfg['name'])}",
         f"desc: {yaml_scalar(stash_cfg['desc'])}",
-        "arguments-version: 1",
-        "arguments:",
-        f"  {stash_cfg['home_ssid_arg']}:",
-        "    type: input",
-        f"    title: {yaml_scalar(stash_cfg['home_ssid_title'])}",
-        f"    description: {yaml_scalar(stash_cfg['home_ssid_desc'])}",
-        f"    default: {yaml_scalar(stash_cfg['home_ssid_default'])}",
-        "    required: true",
         "mode: rule",
         "dns: #!replace",
         "  enable: true",
@@ -502,6 +492,7 @@ def generate_stash(ini_output, settings):
     result = "\n".join(lines_out) + "\n"
 
     # Fail-Closed post-generation verification for Stash override invariants.
+    require("${args." not in result, "Parameter references are not allowed in Stash override")
     top_keys = []
     for line in lines_out:
         match = re.match(r"^([A-Za-z0-9_-]+):", line)
@@ -510,8 +501,7 @@ def generate_stash(ini_output, settings):
     require(not (set(top_keys) & FORBIDDEN_STASH_KEYS),
             f"Forbidden ad-block override keys present: {set(top_keys) & FORBIDDEN_STASH_KEYS}")
     require(top_keys == [
-        "name", "desc", "arguments-version", "arguments", "mode",
-        "dns", "proxy-groups", "rule-providers", "rules",
+        "name", "desc", "mode", "dns", "proxy-groups", "rule-providers", "rules",
     ], f"Unexpected Stash top-level keys: {top_keys}")
 
     for rule_entry in rules:
@@ -541,18 +531,66 @@ def generate_stash(ini_output, settings):
         if name in stash_group_map:
             require(stash_group_map[name]["ssid_policy"] is None,
                     f"Group must not have ssid-policy: {name}")
+    expected_home_policy = {ssid: "DIRECT" for ssid in stash_cfg["home_ssids"]}
     for name, expected_default in default_choices.items():
         require(stash_group_map[name]["ssid_policy"] == {
-            home_arg_ref: "DIRECT",
+            **expected_home_policy,
             "default": expected_default,
             "cellular": expected_default,
         }, f"Stash ssid-policy mismatch for {name}")
     for name in routing_targets:
         policy = stash_group_map[name]["ssid_policy"]
-        require(policy is not None and policy[home_arg_ref] == "DIRECT",
+        require(policy is not None and all(policy.get(s) == "DIRECT" for s in stash_cfg["home_ssids"]),
                 f"Routing target missing home Wi-Fi DIRECT policy: {name}")
 
     return result
+
+
+def parse_home_ssids(raw):
+    ssids = [s.strip() for s in raw.split(",") if s.strip()]
+    require(bool(ssids), "STASH_HOME_SSIDS must contain at least one SSID")
+    return ssids
+
+
+def publish_gist(content, gist_id, gist_token, filename="Custom_Stash.stoverride",
+                 opener=urllib.request.urlopen):
+    require(re.fullmatch(r"[0-9a-f]{20,64}", gist_id) is not None, "Invalid Gist ID format")
+    require(isinstance(gist_token, str) and bool(gist_token.strip()), "Missing Gist token")
+    url = "https://api.github.com/gists/" + gist_id
+
+    def gist_request(method, body=None):
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + gist_token,
+            "User-Agent": "My-OpenClash-Rules",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        for attempt in range(3):
+            try:
+                with opener(request, timeout=30) as response:
+                    raw = response.read(2_000_001)
+                    require(len(raw) <= 2_000_000, "Gist response exceeds expected size")
+                    return json.loads(raw)
+            except urllib.error.HTTPError as error:
+                if error.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                    raise BuildError(f"Gist API request failed (HTTP {error.code})") from None
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 2:
+                    raise BuildError("Gist API request failed due to network error") from None
+            time.sleep(2 ** attempt)
+
+    data = gist_request("GET")
+    existing = (data.get("files") or {}).get(filename)
+    if isinstance(existing, dict) and not existing.get("truncated") and existing.get("content") == content:
+        print("Secret Gist already up to date; no update needed.")
+        return False
+    payload = json.dumps({"files": {filename: {"content": content}}}, ensure_ascii=False).encode("utf-8")
+    gist_request("PATCH", body=payload)
+    print(f"Updated Secret Gist: {filename}")
+    return True
 
 
 def api_get(path):
@@ -633,9 +671,30 @@ def main():
     parser.add_argument("--upstream-sha", help="Commit SHA matching --source")
     parser.add_argument("--settings", type=Path, default=ROOT / "custom/settings.json")
     parser.add_argument("--output-root", type=Path, default=ROOT)
+    parser.add_argument("--publish-gist", action="store_true",
+                        help="Publish private Stash override to Secret Gist using env secrets")
     args = parser.parse_args()
     require(bool(args.source) == bool(args.upstream_sha),
             "--source and --upstream-sha must be used together")
+    if args.publish_gist:
+        ssids_raw = os.environ.get("STASH_HOME_SSIDS", "").strip()
+        gist_id = os.environ.get("GIST_ID", "").strip()
+        gist_token = os.environ.get("GIST_TOKEN", "").strip()
+        if not any([ssids_raw, gist_id, gist_token]):
+            print("Gist secrets not configured; skipping private Stash Gist publish.")
+            return
+        require(all([ssids_raw, gist_id, gist_token]),
+                "Incomplete Gist configuration; set STASH_HOME_SSIDS, GIST_ID, and GIST_TOKEN together")
+        if args.source:
+            source = args.source.read_bytes().decode("utf-8")
+        else:
+            source, _ = fetch_source()
+        settings = json.loads(args.settings.read_text(encoding="utf-8"))
+        ini_result = generate(source, settings)
+        stash_result = generate_stash(ini_result, settings,
+                                      home_ssids_override=parse_home_ssids(ssids_raw))
+        publish_gist(stash_result, gist_id, gist_token)
+        return
     if args.source:
         source, sha = args.source.read_bytes().decode("utf-8"), args.upstream_sha
     else:

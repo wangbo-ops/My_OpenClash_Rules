@@ -38,10 +38,7 @@
   "stash": {
     "name": "My OpenClash Rules (Stash)",
     "desc": "同步自 My_OpenClash_Rules；连接家庭 Wi-Fi 自动直连（不影响去广告覆写），外出按预设地区分流。",
-    "home_ssid_arg": "home_ssid",
-    "home_ssid_title": "家庭 Wi-Fi 名称 (SSID)",
-    "home_ssid_desc": "连接该 Wi-Fi 时分流策略组自动切为 DIRECT（仅保存在本机，远程更新保留）。",
-    "home_ssid_default": "Home_WiFi",
+    "home_ssids": ["Home_WiFi"],
     "dns": {
       "fake_ip_range": "198.19.0.1/16",
       "default_nameserver": ["system", "223.5.5.5"],

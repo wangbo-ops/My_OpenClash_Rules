@@ -54,6 +54,15 @@ jobs:
           git push origin HEAD:main
           echo 'Published validated templates: cfg/Custom_Clash.ini, cfg/Custom_Stash.stoverride' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Publish private Stash override to Secret Gist
+        env:
+          STASH_HOME_SSIDS: ${{ secrets.STASH_HOME_SSIDS }}
+          GIST_ID: ${{ secrets.GIST_ID }}
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+        run: |
+          SHA=$(python3 -c "import json; print(json.load(open('upstream-version.json'))['commit'])")
+          python3 scripts/build.py --source vendor/Custom_Clash.ini --upstream-sha "$SHA" --publish-gist
+
       - name: Explain failed update
         if: failure()
         run: |
