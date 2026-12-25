@@ -1,6 +1,6 @@
 # My OpenClash Rules
 
-个人自用的 OpenClash 订阅转换模板与 Stash 远程覆写模板，基于 [Aethersailor/Custom_OpenClash_Rules](https://github.com/Aethersailor/Custom_OpenClash_Rules) 定制。
+个人自用的 OpenClash 订阅转换模板，基于 [Aethersailor/Custom_OpenClash_Rules](https://github.com/Aethersailor/Custom_OpenClash_Rules) 定制。
 
 ## 模板地址
 
@@ -8,12 +8,6 @@
 
 ```text
 https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Clash.ini
-```
-
-- **Stash（公开示例，占位 SSID）**：
-
-```text
-https://raw.githubusercontent.com/wangbo-ops/My_OpenClash_Rules/main/cfg/Custom_Stash.stoverride
 ```
 
 ## 自动更新与许可
