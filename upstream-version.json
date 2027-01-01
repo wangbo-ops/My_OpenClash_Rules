@@ -1,8 +1,8 @@
 {
   "repository": "Aethersailor/Custom_OpenClash_Rules",
-  "commit": "f87427197bd0a410ceeb99b55e786a0665e43208",
+  "commit": "a631647b1cdabd5121ea5b431d17149ac66bbf23",
   "source_path": "cfg/Custom_Clash.ini",
-  "source_sha256": "40223a8f0704e28b53da81b9681aae6f5ba7913a3c8f33690b7c25461f6b12f9",
+  "source_sha256": "f7892c7ad28c1d84ab983de780cf978bd846e0c10c919eca3aaba9858a3fb265",
   "settings_sha256": "efd3c58206ae40360224ca405b36f961d5725a4be8d43b2cde6ea5bd368bcb62",
-  "output_sha256": "e74a0634840677d3503b059c2ac095504dcd5ea1e3c0512e5650ecc83f67e500"
+  "output_sha256": "0d622abf46f1c98be31952a4007a0e531ea7ca050ad4edc9d9f546fd34aaa756"
 }
